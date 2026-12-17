@@ -19,12 +19,12 @@ def test_package_version_metadata_is_0_9_0() -> None:
     assert drissionpage_mcp.__version__ == "0.9.0"
 
 
-def test_release_pins_mcp_sdk_to_supported_major_version() -> None:
+def test_release_pins_mcp_sdk_to_supported_major_versions() -> None:
     pyproject = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))
     requirements = Path("requirements.txt").read_text(encoding="utf-8")
 
-    assert "mcp>=1.0.0,<2" in pyproject["project"]["dependencies"]
-    assert "mcp>=1.0.0,<2" in requirements
+    assert "mcp>=1.0.0,<3" in pyproject["project"]["dependencies"]
+    assert "mcp>=1.0.0,<3" in requirements
 
 
 def test_changelog_describes_breaking_alias_removal() -> None:

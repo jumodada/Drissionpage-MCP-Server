@@ -154,32 +154,22 @@ def _server_wiring_check() -> tuple[bool, str]:
     """Construct the real server and verify the core request handlers exist."""
 
     try:
-        from mcp.types import (
-            CallToolRequest,
-            ListResourcesRequest,
-            ListToolsRequest,
-            ReadResourceRequest,
-        )
-
         from .server import DrissionPageMCPServer
 
         server = DrissionPageMCPServer()
-        required_handlers = {
-            "tools/list": ListToolsRequest,
-            "tools/call": CallToolRequest,
-            "resources/list": ListResourcesRequest,
-            "resources/read": ReadResourceRequest,
-        }
-        missing = [
-            name
-            for name, request_type in required_handlers.items()
-            if request_type not in server.server.request_handlers
-        ]
+        required_methods = (
+            "tools/list",
+            "tools/call",
+            "resources/list",
+            "resources/read",
+        )
+        wired = server.registered_mcp_methods
+        missing = [name for name in required_methods if name not in wired]
         if missing:
             return False, f"missing request handlers: {', '.join(missing)}"
         return (
             True,
-            f"{len(server.tools)} tools and {len(required_handlers)} core handlers registered",
+            f"{len(server.tools)} tools and {len(required_methods)} core handlers registered",
         )
     except Exception as exc:
         return False, f"{exc.__class__.__name__}: {exc}"
@@ -189,15 +179,13 @@ def _public_surface_check() -> tuple[bool, str]:
     """Verify the stable public counts without starting a browser."""
 
     try:
-        from mcp.types import ListPromptsRequest
-
         from .resources import list_resources
         from .server import DrissionPageMCPServer
         from .tools import get_all_tools
 
         server = DrissionPageMCPServer()
         tool_count = len(get_all_tools())
-        prompt_count = int(ListPromptsRequest in server.server.request_handlers)
+        prompt_count = int("prompts/list" in server.registered_mcp_methods)
         resource_count = len(list_resources())
         detail = (
             f"{tool_count} tools, {prompt_count} prompts, {resource_count} resource"

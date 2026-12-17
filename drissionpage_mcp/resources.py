@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from mcp.server.lowlevel.helper_types import ReadResourceContents
 from mcp.types import Resource
-from pydantic import AnyUrl
 
 from . import __version__
 from .response_json import strict_json_dumps
@@ -107,7 +106,7 @@ def list_resources() -> list[Resource]:
 
     return [
         Resource(
-            uri=AnyUrl(SKILLS_CATALOG_URI),
+            uri=SKILLS_CATALOG_URI,
             name="skills_catalog",
             title="Optional Skills Catalog",
             description=(

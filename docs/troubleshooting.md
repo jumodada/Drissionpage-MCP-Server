@@ -30,14 +30,17 @@ python playground/run_mcp_lab.py --case registry
 
 ## Client Shows `Connection closed` After Tools Load
 
-If logs show tools loading and then fail with
-`'Server' object has no attribute 'list_tools'`, the environment resolved the
-incompatible MCP Python SDK 2.x. Repair both packages explicitly:
+If logs show tools loading and then fail with an MCP Server API error, the
+environment may have an MCP Python SDK outside the supported `>=1.0.0,<3`
+range (for example 0.x or 3.x). Repair both packages explicitly:
 
 ```bash
-python -m pip install -U "drissionpage-mcp>=0.9.0" "mcp>=1.0.0,<2"
+python -m pip install -U "drissionpage-mcp>=0.9.0" "mcp>=1.0.0,<3"
 drissionpage-mcp doctor
 ```
+
+SDK 1.x and 2.x are both supported through the server's structural adapter;
+the doctor output reports the detected SDK version and wiring style.
 
 Do not treat `drissionpage-mcp --version` as a connection test. Confirm the
 doctor output contains successful `mcp_supported` and `mcp_server_wiring`

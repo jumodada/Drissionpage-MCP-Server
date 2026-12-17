@@ -155,14 +155,14 @@ def test_run_diagnostics_warns_when_chrome_sandbox_is_disabled(monkeypatch) -> N
 
 def test_run_diagnostics_rejects_unsupported_mcp_sdk(monkeypatch) -> None:
     def fake_package_version(name: str) -> str:
-        return "2.0.0" if name == "mcp" else "4.1.1.4"
+        return "3.0.0" if name == "mcp" else "4.1.1.4"
 
     monkeypatch.setattr(doctor, "_package_version", fake_package_version)
     monkeypatch.setattr(doctor, "_find_browser", lambda: "/tmp/chrome")
     monkeypatch.setattr(
         doctor,
         "_server_wiring_check",
-        lambda: (False, "RuntimeError: unsupported MCP SDK 2.0.0"),
+        lambda: (False, "RuntimeError: unsupported MCP SDK 3.0.0"),
     )
 
     report = doctor.run_diagnostics()
@@ -175,9 +175,9 @@ def test_run_diagnostics_rejects_unsupported_mcp_sdk(monkeypatch) -> None:
         item for item in report["checks"] if item["name"] == "mcp_server_wiring"
     )
     assert supported["ok"] is False
-    assert "supported range: >=1.0.0,<2" in supported["detail"]
+    assert "supported range: >=1.0.0,<3" in supported["detail"]
     assert wiring["ok"] is False
-    assert any("mcp>=1.0.0,<2" in hint for hint in report["hints"])
+    assert any("mcp>=1.0.0,<3" in hint for hint in report["hints"])
 
 
 def test_run_diagnostics_fails_when_server_handler_registration_breaks(

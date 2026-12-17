@@ -8,7 +8,7 @@ DrissionPage MCP follows a conservative compatibility policy for Python, Drissio
 | --- | --- | --- |
 | Python | `>=3.10` | Python 3.11+ is recommended for new installs. |
 | DrissionPage | `>=4.1.1.4,<5` | The package includes compatibility helpers for DrissionPage 4.1 and 4.2 browser/tab APIs. |
-| MCP Python SDK | `>=1.0.0,<2` | The server uses the MCP 1.x low-level decorator/request-handler API. MCP 2.x is rejected before handler registration with an actionable repair command. |
+| MCP Python SDK | `>=1.0.0,<3` | The server adapts to both the MCP 1.x decorator/request-handler API and the MCP 2.x constructor-callback API via a structural capability probe. Unsupported SDK majors are rejected before handler registration with an actionable repair command. |
 | Browser | Chrome or Chromium | A locally installed browser is required for real browser automation. |
 | Operating systems | macOS, Linux, Windows | Browser installation paths and MCP client config paths vary by OS. |
 
@@ -289,10 +289,25 @@ error-contract improvements based on clean-wheel browser evaluation feedback.
 - `docs/tool-contract.md` contains a generated parameter table locked to every
   Pydantic input schema.
 
+## MCP Python SDK 1.x / 2.x Support
+
+The server detects the installed MCP Python SDK low-level API shape rather than
+relying on a version string alone. SDK 1.x uses the decorator and
+`request_handlers` API; SDK 2.x uses constructor callbacks (`on_list_tools`,
+`on_call_tool`, `on_list_resources`, `on_read_resource`). Both paths expose the
+same 69 tools and the same `tools/list`, `tools/call`, `resources/list`, and
+`resources/read` methods. `drissionpage-mcp doctor` reports the detected SDK
+version and verifies the wiring on either path.
+
+The supported SDK range is `mcp>=1.0.0,<3`. SDK versions outside that range are
+rejected before handler registration with an actionable repair command.
+
 ## 0.7.7 to 0.7.8 Migration
 
-0.7.8 is a compatibility repair release. It keeps the 69-tool schema unchanged
-and prevents fresh installs from resolving the incompatible MCP Python SDK 2.x.
+0.7.8 was a compatibility repair release. It kept the 69-tool schema unchanged
+and prevented fresh installs from resolving the then-incompatible MCP Python
+SDK 2.x. SDK 2.x support was added later via the structural adapter described
+above.
 
 - Package metadata now requires `mcp>=1.0.0,<2`.
 - Server construction validates the installed MCP SDK before calling the 1.x
