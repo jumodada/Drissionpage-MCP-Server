@@ -7,7 +7,8 @@ import importlib.metadata
 import inspect
 import re
 import typing
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from mcp.server import Server
 
@@ -163,7 +164,7 @@ def install_request_handler_view(
         for request_type, method in type_to_method.items()
         if method in handlers
     }
-    setattr(lowlevel_server, "request_handlers", view)
+    lowlevel_server.request_handlers = view
 
 
 def serverresult_is_constructible() -> bool:

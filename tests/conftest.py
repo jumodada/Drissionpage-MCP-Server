@@ -58,7 +58,7 @@ def _install_aliases() -> None:
     for model_name in _RESULT_MODELS:
         model = getattr(types, model_name, None)
         if model is not None and not hasattr(model, "root"):
-            setattr(model, "root", property(lambda self: self))
+            model.root = property(lambda self: self)
 
 
 _install_aliases()
