@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 ### Added
+- Support for DrissionPage 5.x (including pre-releases) alongside 4.x. The
+  compatibility helpers use runtime capability probes, so the 5.x removal of
+  `ChromiumPage` and `ChromiumOptions(read_file=...)` is handled automatically.
 - Support for MCP Python SDK 2.x alongside 1.x. The low-level Server API shape
   is detected structurally: 1.x uses decorators and `request_handlers`, while
   2.x uses constructor callbacks. Both paths expose the same tools and resources.

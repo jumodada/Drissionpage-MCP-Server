@@ -6,6 +6,8 @@ import json
 import re
 from types import SimpleNamespace
 
+import pytest
+
 import drissionpage_mcp.doctor as doctor
 from drissionpage_mcp.doctor import format_diagnostics, run_diagnostics
 
@@ -253,15 +255,23 @@ def test_doctor_warns_when_profile_parent_is_not_writable(monkeypatch) -> None:
     assert any("parent directory is not writable" in hint for hint in report["hints"])
 
 
-def test_drissionpage_major_parser_tolerates_unversioned_values() -> None:
-    assert doctor._is_drissionpage_5_or_newer("unavailable") is False
+@pytest.mark.parametrize("version", ["4.1.1.4", "4.2.0", "5.0.0b0", "5.1.0"])
+def test_supported_drissionpage_versions_cover_major_four_and_five(
+    version: str,
+) -> None:
+    assert doctor.is_supported_drissionpage_version(version) is True
 
 
-def test_run_diagnostics_rejects_drissionpage_5_and_reports_upload_root(
+@pytest.mark.parametrize("version", ["3.9.9", "6.0.0", "unavailable"])
+def test_unsupported_drissionpage_versions_are_rejected(version: str) -> None:
+    assert doctor.is_supported_drissionpage_version(version) is False
+
+
+def test_run_diagnostics_rejects_drissionpage_6_and_reports_upload_root(
     monkeypatch,
 ) -> None:
     def fake_package_version(name: str) -> str:
-        return "5.0.0b0" if name == "DrissionPage" else "1.0.0"
+        return "6.0.0b0" if name == "DrissionPage" else "1.0.0"
 
     monkeypatch.setattr(doctor, "_package_version", fake_package_version)
     monkeypatch.setenv("DP_MCP_UPLOAD_ROOT", "/tmp/uploads")
@@ -274,7 +284,7 @@ def test_run_diagnostics_rejects_drissionpage_5_and_reports_upload_root(
         item for item in report["checks"] if item["name"] == "drissionpage_supported"
     )
     assert supported["ok"] is False
-    assert any("DrissionPage 5.x is not supported" in hint for hint in report["hints"])
+    assert any("DrissionPage 6.0.0b0 is not supported" in hint for hint in report["hints"])
     config = next(item for item in report["checks"] if item["name"] == "config")
     assert "DP_MCP_UPLOAD_ROOT" in config["detail"]
 
