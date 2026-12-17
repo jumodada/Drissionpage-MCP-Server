@@ -19,6 +19,17 @@ from .mcp_compat import (
     is_supported_mcp_sdk_version,
 )
 
+DRISSIONPAGE_RANGE = ">=4.1.1.4,<6"
+
+
+def is_supported_drissionpage_version(version: str) -> bool:
+    """Return whether a version is in the tested DrissionPage majors (4 and 5)."""
+
+    match = re.match(r"^\s*(\d+)(?:\.|$)", version)
+    if not match:
+        return False
+    return int(match.group(1)) in (4, 5)
+
 
 def _package_version(module_name: str, version_attr: str = "__version__") -> str:
     """Return importable package version using metadata before module attrs."""
@@ -154,32 +165,22 @@ def _server_wiring_check() -> tuple[bool, str]:
     """Construct the real server and verify the core request handlers exist."""
 
     try:
-        from mcp.types import (
-            CallToolRequest,
-            ListResourcesRequest,
-            ListToolsRequest,
-            ReadResourceRequest,
-        )
-
         from .server import DrissionPageMCPServer
 
         server = DrissionPageMCPServer()
-        required_handlers = {
-            "tools/list": ListToolsRequest,
-            "tools/call": CallToolRequest,
-            "resources/list": ListResourcesRequest,
-            "resources/read": ReadResourceRequest,
-        }
-        missing = [
-            name
-            for name, request_type in required_handlers.items()
-            if request_type not in server.server.request_handlers
-        ]
+        required_methods = (
+            "tools/list",
+            "tools/call",
+            "resources/list",
+            "resources/read",
+        )
+        wired = server.registered_mcp_methods
+        missing = [name for name in required_methods if name not in wired]
         if missing:
             return False, f"missing request handlers: {', '.join(missing)}"
         return (
             True,
-            f"{len(server.tools)} tools and {len(required_handlers)} core handlers registered",
+            f"{len(server.tools)} tools and {len(required_methods)} core handlers registered",
         )
     except Exception as exc:
         return False, f"{exc.__class__.__name__}: {exc}"
@@ -189,15 +190,13 @@ def _public_surface_check() -> tuple[bool, str]:
     """Verify the stable public counts without starting a browser."""
 
     try:
-        from mcp.types import ListPromptsRequest
-
         from .resources import list_resources
         from .server import DrissionPageMCPServer
         from .tools import get_all_tools
 
         server = DrissionPageMCPServer()
         tool_count = len(get_all_tools())
-        prompt_count = int(ListPromptsRequest in server.server.request_handlers)
+        prompt_count = int("prompts/list" in server.registered_mcp_methods)
         resource_count = len(list_resources())
         detail = (
             f"{tool_count} tools, {prompt_count} prompts, {resource_count} resource"
@@ -252,12 +251,16 @@ def run_diagnostics(launch_browser: bool = False) -> dict[str, Any]:
 
     dp_version = _package_version("DrissionPage")
     check("drissionpage_package", not dp_version.startswith("unavailable"), dp_version)
-    dp_supported = not _is_drissionpage_5_or_newer(dp_version)
-    check("drissionpage_supported", dp_supported, "supported range: >=4.1.1.4,<5")
+    dp_supported = is_supported_drissionpage_version(dp_version)
+    check(
+        "drissionpage_supported",
+        dp_supported,
+        f"supported range: {DRISSIONPAGE_RANGE}",
+    )
     if not dp_supported:
         hints.append(
-            f"DrissionPage 5.x is not supported by drissionpage-mcp {__version__}; "
-            "install DrissionPage>=4.1.1.4,<5."
+            f"DrissionPage {dp_version} is not supported by drissionpage-mcp "
+            f"{__version__}; install DrissionPage{DRISSIONPAGE_RANGE}."
         )
 
     import_path = _import_path()
@@ -368,15 +371,6 @@ def run_diagnostics(launch_browser: bool = False) -> dict[str, Any]:
         "checks": checks,
         "hints": hints,
     }
-
-
-def _is_drissionpage_5_or_newer(version: str) -> bool:
-    """Return True for version strings whose major version is >= 5."""
-
-    match = re.search(r"(\d+)", version)
-    if not match:
-        return False
-    return int(match.group(1)) >= 5
 
 
 def format_diagnostics(report: dict[str, Any]) -> str:

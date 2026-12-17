@@ -1,4 +1,4 @@
-"""Compatibility helpers for DrissionPage 4.0 through 4.2."""
+"""Compatibility helpers for DrissionPage 4.x and 5.x."""
 
 from __future__ import annotations
 
@@ -100,7 +100,7 @@ def build_chromium_options() -> ChromiumOptions:
 
 
 def create_browser(options: ChromiumOptions | None = None) -> Any:
-    """Create a browser using the 4.2-preferred API with older fallbacks."""
+    """Create a browser using the preferred Chromium API with older fallbacks."""
 
     opts = options or build_chromium_options()
     if Chromium is not None:

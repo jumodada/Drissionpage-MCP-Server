@@ -1,7 +1,10 @@
 """MCP Server implementation for DrissionPage."""
 
+from __future__ import annotations
+
 import asyncio
 import inspect
+import json
 import logging
 from typing import Any
 
@@ -12,8 +15,12 @@ from mcp.types import (
     CallToolRequest,
     CallToolResult,
     ListResourcesRequest,
+    ListResourcesResult,
+    ListToolsResult,
     ReadResourceRequest,
-    ServerResult,
+    ReadResourceResult,
+    Resource,
+    TextResourceContents,
     Tool,
     ToolAnnotations,
 )
@@ -22,7 +29,15 @@ from pydantic import ValidationError
 from . import __version__
 from .context import DrissionPageContext
 from .guidance import server_instructions
-from .mcp_compat import ensure_supported_mcp_sdk
+from .mcp_compat import (
+    CALLBACKS,
+    assert_server_shape,
+    ensure_supported_mcp_sdk,
+    install_request_handler_view,
+    registered_mcp_methods,
+    server_api_style,
+    wrap_server_result,
+)
 from .policy import PolicyDeniedError, validate_navigation
 from .resources import list_resources as list_resource_definitions
 from .resources import read_resource as read_resource_definition
@@ -39,25 +54,60 @@ class DrissionPageMCPServer:
 
     def __init__(self, name: str = "DrissionPage MCP", version: str = __version__):
         self.mcp_sdk_version = ensure_supported_mcp_sdk()
+        self.api_style = server_api_style()
         self.name = name
         self.version = version
-        self.server = Server(
-            name,
-            version=version,
-            instructions=server_instructions(version),
-        )
         self.context: DrissionPageContext | None = None
         self.tools: dict[str, DrissionTool] = {}
         self._execution_lock = asyncio.Lock()
         self._lifecycle_condition = asyncio.Condition()
         self._active_tool_calls = 0
         self._cleanup_active = False
+        self._mcp_callback_methods: frozenset[str] = frozenset()
 
-        # Load tools
+        # Load tools before registering callbacks that reference them.
         self._load_tools()
 
-        # Register handlers
+        instructions = server_instructions(version)
+        if self.api_style == CALLBACKS:
+            self._mcp_callback_methods = frozenset(
+                {"tools/list", "tools/call", "resources/list", "resources/read"}
+            )
+            self.server = Server(
+                name,
+                version=version,
+                instructions=instructions,
+                on_list_tools=self._mcp_on_list_tools,
+                on_call_tool=self._mcp_on_call_tool,
+                on_list_resources=self._mcp_on_list_resources,
+                on_read_resource=self._mcp_on_read_resource,
+            )
+        else:
+            self.server = Server(
+                name,
+                version=version,
+                instructions=instructions,
+            )
+        assert_server_shape(self.server, self.api_style)
+        if self.api_style == CALLBACKS:
+            install_request_handler_view(
+                self.server,
+                {
+                    "tools/list": self._mcp_on_list_tools,
+                    "tools/call": self._mcp_on_call_tool,
+                    "resources/list": self._mcp_on_list_resources,
+                    "resources/read": self._mcp_on_read_resource,
+                },
+            )
+
+        # 1.x registers handlers after construction; 2.x received them above.
         self._setup_handlers()
+
+    @property
+    def registered_mcp_methods(self) -> frozenset[str]:
+        """Expose the registered methods without depending on SDK internals."""
+
+        return registered_mcp_methods(self.server, self._mcp_callback_methods)
 
     def _load_tools(self) -> None:
         """Load all available tools."""
@@ -66,108 +116,40 @@ class DrissionPageMCPServer:
         logger.info(f"Loaded {len(self.tools)} tools: {list(self.tools.keys())}")
 
     def _setup_handlers(self) -> None:
-        """Set up MCP request handlers."""
+        """Register request handlers on 1.x Servers (2.x uses constructor callbacks)."""
+
+        if self.api_style == CALLBACKS:
+            return
 
         @self.server.list_tools()
         async def list_tools() -> list[Tool]:
             """List available tools."""
-            return [self._tool_to_mcp_tool(tool) for tool in self.tools.values()]
+            return await self._list_tools_payload()
 
         @self.server.list_resources()
         async def list_resources():
             """List MCP resources."""
-            return list_resource_definitions()
+            return await self._list_resources_payload()
 
         @self.server.read_resource()
         async def read_resource(uri):
             """Read an MCP resource without initializing the browser."""
-            return read_resource_definition(str(uri))
+            return await self._read_resource_payload(uri)
 
-        async def call_tool_impl(
-            name: str, arguments: dict[str, Any] | None = None
-        ) -> CallToolResult:
-            """Execute a tool with given arguments and preserve isError semantics."""
-            tool = self.tools.get(name)
-            if not tool:
-                replacement = REMOVED_TOOL_REPLACEMENTS.get(name)
-                message = f"Tool '{name}' not found"
-                details: dict[str, Any] = {"tool_name": name}
-                if replacement:
-                    message = f"{message}. Use '{replacement}' instead."
-                    details["suggested_tool"] = replacement
-                outcome = ToolOutcome()
-                outcome.add_error(message, ErrorCode.TOOL_NOT_FOUND, **details)
-                return self._call_result(outcome)
-
-            try:
-                validated_args = tool.input_schema.model_validate(arguments or {})
-            except ValidationError as exc:
-                outcome = ToolOutcome()
-                outcome.add_error(
-                    _validation_error_message(exc),
-                    ErrorCode.MCP_ARGUMENT_INVALID,
-                    tool_name=name,
-                )
-                return self._call_result(outcome)
-
-            call_started = False
-            try:
-                if name in {"page_navigate", "page_navigate_with_http_auth"}:
-                    try:
-                        validate_navigation(validated_args.url)
-                    except PolicyDeniedError as exc:
-                        outcome = ToolOutcome()
-                        outcome.add_error(
-                            str(exc),
-                            ErrorCode.POLICY_DENIED,
-                            rule=exc.rule,
-                            value=exc.value,
-                        )
-                        return self._call_result(outcome)
-                context = await self._begin_tool_call()
-                call_started = True
-                outcome = await self._execute_with_scope(
-                    name, tool, context, validated_args
-                )
-                return self._call_result(outcome)
-            except Exception as e:
-                logger.error("Error executing tool %s (%s)", name, type(e).__name__)
-                error_code = classify_error(e, name)
-                outcome = ToolOutcome()
-                candidate = (
-                    tool.failure_message(validated_args, e)
-                    if tool.failure_message is not None
-                    else f"Error executing tool {name}: {e}"
-                )
-                outcome.add_error(
-                    public_failure_message(
-                        e,
-                        error_code,
-                        candidate,
-                    ),
-                    error_code,
-                    tool_name=name,
-                )
-                return self._call_result(outcome)
-            finally:
-                if call_started:
-                    await self._end_tool_call()
-
-        async def call_tool_handler(req: CallToolRequest) -> ServerResult:
+        async def call_tool_handler(req: CallToolRequest):
             """MCP request handler for tool calls.
 
             The low-level SDK decorator normalizes tuple/dict returns with
             ``isError=False``. Registering the handler directly keeps tool-level
             failures distinguishable while still returning structuredContent.
             """
-            result = await call_tool_impl(
+            result = await self._call_tool_impl(
                 req.params.name,
                 dict(req.params.arguments or {}),
             )
-            return ServerResult(result)
+            return wrap_server_result(result)
 
         self.server.request_handlers[CallToolRequest] = call_tool_handler
-        self._call_tool_impl = call_tool_impl
 
         # Touch these imports so static analysis keeps the request types associated
         # with the decorators above.
@@ -175,6 +157,106 @@ class DrissionPageMCPServer:
             ListResourcesRequest,
             ReadResourceRequest,
         )
+
+    async def _list_tools_payload(self) -> list[Tool]:
+        return [self._tool_to_mcp_tool(tool) for tool in self.tools.values()]
+
+    async def _list_resources_payload(self) -> list[Resource]:
+        return list_resource_definitions()
+
+    async def _read_resource_payload(self, uri: Any) -> list[Any]:
+        return read_resource_definition(str(uri))
+
+    async def _mcp_on_list_tools(self, ctx: Any, params: Any = None) -> ListToolsResult:
+        return ListToolsResult(tools=await self._list_tools_payload())
+
+    async def _mcp_on_list_resources(
+        self, ctx: Any, params: Any = None
+    ) -> ListResourcesResult:
+        return ListResourcesResult(resources=await self._list_resources_payload())
+
+    async def _mcp_on_read_resource(
+        self, ctx: Any, params: Any
+    ) -> ReadResourceResult:
+        uri = getattr(params, "uri", params)
+        contents = _to_resource_contents(await self._read_resource_payload(uri), uri)
+        return ReadResourceResult(contents=contents)
+
+    async def _mcp_on_call_tool(self, ctx: Any, params: Any) -> CallToolResult:
+        return await self._call_tool_impl(
+            params.name,
+            dict(getattr(params, "arguments", None) or {}),
+        )
+
+    async def _call_tool_impl(
+        self, name: str, arguments: dict[str, Any] | None = None
+    ) -> CallToolResult:
+        """Execute a tool with given arguments and preserve isError semantics."""
+        tool = self.tools.get(name)
+        if not tool:
+            replacement = REMOVED_TOOL_REPLACEMENTS.get(name)
+            message = f"Tool '{name}' not found"
+            details: dict[str, Any] = {"tool_name": name}
+            if replacement:
+                message = f"{message}. Use '{replacement}' instead."
+                details["suggested_tool"] = replacement
+            outcome = ToolOutcome()
+            outcome.add_error(message, ErrorCode.TOOL_NOT_FOUND, **details)
+            return self._call_result(outcome)
+
+        try:
+            validated_args = tool.input_schema.model_validate(arguments or {})
+        except ValidationError as exc:
+            outcome = ToolOutcome()
+            outcome.add_error(
+                _validation_error_message(exc),
+                ErrorCode.MCP_ARGUMENT_INVALID,
+                tool_name=name,
+            )
+            return self._call_result(outcome)
+
+        call_started = False
+        try:
+            if name in {"page_navigate", "page_navigate_with_http_auth"}:
+                try:
+                    validate_navigation(validated_args.url)
+                except PolicyDeniedError as exc:
+                    outcome = ToolOutcome()
+                    outcome.add_error(
+                        str(exc),
+                        ErrorCode.POLICY_DENIED,
+                        rule=exc.rule,
+                        value=exc.value,
+                    )
+                    return self._call_result(outcome)
+            context = await self._begin_tool_call()
+            call_started = True
+            outcome = await self._execute_with_scope(
+                name, tool, context, validated_args
+            )
+            return self._call_result(outcome)
+        except Exception as e:
+            logger.error("Error executing tool %s (%s)", name, type(e).__name__)
+            error_code = classify_error(e, name)
+            outcome = ToolOutcome()
+            candidate = (
+                tool.failure_message(validated_args, e)
+                if tool.failure_message is not None
+                else f"Error executing tool {name}: {e}"
+            )
+            outcome.add_error(
+                public_failure_message(
+                    e,
+                    error_code,
+                    candidate,
+                ),
+                error_code,
+                tool_name=name,
+            )
+            return self._call_result(outcome)
+        finally:
+            if call_started:
+                await self._end_tool_call()
 
     async def _execute_with_scope(
         self,
@@ -305,14 +387,43 @@ class DrissionPageMCPServer:
                 self._lifecycle_condition.notify_all()
 
 
+def _to_resource_contents(items: Any, uri: Any) -> list[TextResourceContents]:
+    """Normalize helper contents into SDK resource contents (2.x callbacks)."""
+
+    contents: list[TextResourceContents] = []
+    for item in items:
+        if isinstance(item, TextResourceContents):
+            contents.append(item)
+            continue
+        item_uri = getattr(item, "uri", None) or uri
+        mime = (
+            getattr(item, "mime_type", None)
+            or getattr(item, "mimeType", None)
+            or "text/plain"
+        )
+        text = getattr(item, "content", item)
+        if not isinstance(text, str):
+            text = json.dumps(text, ensure_ascii=False, sort_keys=True)
+            mime = "application/json"
+        contents.append(
+            TextResourceContents(
+                uri=str(item_uri),
+                text=text,
+                mimeType=mime,
+            )
+        )
+    return contents
+
+
 def _tool_supports_output_schema() -> bool:
-    """Return whether the installed MCP SDK Tool model accepts outputSchema."""
+    """Return whether the installed MCP SDK Tool model accepts an output schema."""
 
     fields = getattr(Tool, "model_fields", None) or getattr(Tool, "__fields__", {})
-    if "outputSchema" in fields:
+    if "outputSchema" in fields or "output_schema" in fields:
         return True
     try:
-        return "outputSchema" in inspect.signature(Tool).parameters
+        params = inspect.signature(Tool).parameters
+        return "outputSchema" in params or "output_schema" in params
     except (TypeError, ValueError):
         return False
 

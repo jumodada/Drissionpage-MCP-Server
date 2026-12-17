@@ -37,8 +37,8 @@ classifiers = [
 ]
 
 dependencies = [
-    "mcp>=1.0.0,<2",
-    "DrissionPage>=4.1.1.4,<5",
+    "mcp>=1.0.0,<3",
+    "DrissionPage>=4.1.1.4,<6",
     "pydantic>=2.0.0",
     "typing-extensions>=4.0.0",
 ]

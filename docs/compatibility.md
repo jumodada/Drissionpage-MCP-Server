@@ -7,8 +7,8 @@ DrissionPage MCP follows a conservative compatibility policy for Python, Drissio
 | Component | Supported range | Notes |
 | --- | --- | --- |
 | Python | `>=3.10` | Python 3.11+ is recommended for new installs. |
-| DrissionPage | `>=4.1.1.4,<5` | The package includes compatibility helpers for DrissionPage 4.1 and 4.2 browser/tab APIs. |
-| MCP Python SDK | `>=1.0.0,<2` | The server uses the MCP 1.x low-level decorator/request-handler API. MCP 2.x is rejected before handler registration with an actionable repair command. |
+| DrissionPage | `>=4.1.1.4,<6` | The package includes capability-based compatibility helpers for DrissionPage 4.x and 5.x browser/tab APIs (including 5.x pre-releases). |
+| MCP Python SDK | `>=1.0.0,<3` | The server adapts to both the MCP 1.x decorator/request-handler API and the MCP 2.x constructor-callback API via a structural capability probe. Unsupported SDK majors are rejected before handler registration with an actionable repair command. |
 | Browser | Chrome or Chromium | A locally installed browser is required for real browser automation. |
 | Operating systems | macOS, Linux, Windows | Browser installation paths and MCP client config paths vary by OS. |
 
@@ -17,9 +17,10 @@ DrissionPage MCP follows a conservative compatibility policy for Python, Drissio
 - Tool names are treated as public API. `0.4.0` is a documented breaking
   cleanup release that removes the two 0.3.x alias names listed below; future
   removals must be documented in release notes and migration guidance.
-- DrissionPage 5.x beta/internal builds are not supported by DrissionPage MCP
-  0.9.0. Keep MCP installs pinned to `DrissionPage>=4.1.1.4,<5` until a
-  separate compatibility plan is implemented.
+- DrissionPage 4.x and 5.x (including 5.x pre-releases) are supported via
+  capability-based compatibility helpers. Installs should stay within
+  `DrissionPage>=4.1.1.4,<6`; major versions outside that range are reported by
+  `drissionpage-mcp doctor`.
 - Input schema changes should be backward compatible when possible. The 0.4.1 `element_get_property` `property_name` -> `property` cleanup is a documented beta-stage breaking schema correction for LLM usability.
 - Unknown input fields are rejected rather than silently ignored. Update saved
   MCP workflows to use the documented snake_case field names exactly.
@@ -58,7 +59,7 @@ introducing a new workflow surface.
 ## 0.8.6 to 0.8.7 Migration
 
 0.8.7 keeps all 69 tool names, zero prompts, one Skills catalog resource, and
-the `DrissionPage>=4.1.1.4,<5` dependency range. The public schema change is
+the `DrissionPage>=4.1.1.4,<6` dependency range. The public schema change is
 backward compatible: 63 tab-scoped tools add an optional `tab_id`, and their
 successful output `data` now requires the resolved MCP tab id.
 
@@ -88,7 +89,7 @@ tab-scoped calls so its target does not depend on shared current-tab state.
 ## 0.8.7 to 0.8.8 Migration
 
 0.8.8 keeps all 69 tool names, zero prompts, one Skills catalog resource, and
-the `DrissionPage>=4.1.1.4,<5` dependency range. Existing listener calls remain
+the `DrissionPage>=4.1.1.4,<6` dependency range. Existing listener calls remain
 valid because `listener_token` is optional, while token-aware clients gain
 generation-safe coordination.
 
@@ -129,7 +130,7 @@ one static resource, and the existing dependency and input/output schemas.
 
 0.8.9 keeps all 69 tool names, zero
 prompts, one Skills catalog resource, and the
-`DrissionPage>=4.1.1.4,<5` dependency range. The additions are optional and
+`DrissionPage>=4.1.1.4,<6` dependency range. The additions are optional and
 existing calls retain their prior input behavior.
 
 - `page_snapshot` accepts an optional nonblank `query` for case-insensitive
@@ -289,10 +290,25 @@ error-contract improvements based on clean-wheel browser evaluation feedback.
 - `docs/tool-contract.md` contains a generated parameter table locked to every
   Pydantic input schema.
 
+## MCP Python SDK 1.x / 2.x Support
+
+The server detects the installed MCP Python SDK low-level API shape rather than
+relying on a version string alone. SDK 1.x uses the decorator and
+`request_handlers` API; SDK 2.x uses constructor callbacks (`on_list_tools`,
+`on_call_tool`, `on_list_resources`, `on_read_resource`). Both paths expose the
+same 69 tools and the same `tools/list`, `tools/call`, `resources/list`, and
+`resources/read` methods. `drissionpage-mcp doctor` reports the detected SDK
+version and verifies the wiring on either path.
+
+The supported SDK range is `mcp>=1.0.0,<3`. SDK versions outside that range are
+rejected before handler registration with an actionable repair command.
+
 ## 0.7.7 to 0.7.8 Migration
 
-0.7.8 is a compatibility repair release. It keeps the 69-tool schema unchanged
-and prevents fresh installs from resolving the incompatible MCP Python SDK 2.x.
+0.7.8 was a compatibility repair release. It kept the 69-tool schema unchanged
+and prevented fresh installs from resolving the then-incompatible MCP Python
+SDK 2.x. SDK 2.x support was added later via the structural adapter described
+above.
 
 - Package metadata now requires `mcp>=1.0.0,<2`.
 - Server construction validates the installed MCP SDK before calling the 1.x

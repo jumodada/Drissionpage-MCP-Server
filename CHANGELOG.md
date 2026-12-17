@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- Support for DrissionPage 5.x (including pre-releases) alongside 4.x. The
+  compatibility helpers use runtime capability probes, so the 5.x removal of
+  `ChromiumPage` and `ChromiumOptions(read_file=...)` is handled automatically.
+- Support for MCP Python SDK 2.x alongside 1.x. The low-level Server API shape
+  is detected structurally: 1.x uses decorators and `request_handlers`, while
+  2.x uses constructor callbacks. Both paths expose the same tools and resources.
+- A 1.x-style `request_handlers` compatibility view on 2.x Servers, keeping
+  existing integrations and request-handler based tests working.
+- Test-only attribute aliases for MCP 2.x pydantic models so the existing
+  camelCase assertions exercise both SDK generations.
+
+### Changed
+- Widened the MCP SDK requirement from `mcp>=1.0.0,<2` to `mcp>=1.0.0,<3` in
+  `pyproject.toml` and `requirements.txt`.
+- `drissionpage-mcp doctor` now checks registered methods version-independently
+  and reports the detected SDK version and wiring style.
+
+### Fixed
+- Resource URIs are passed as strings so `Resource` construction works on
+  MCP SDK 2.x while remaining valid on 1.x.
+- Output-schema capability detection recognizes the 2.x `output_schema` field.
+
 ## [0.9.0] - 2026-10-20
 
 Development candidate implemented and tested locally. This entry does not

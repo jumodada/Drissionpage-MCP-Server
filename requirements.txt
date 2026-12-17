@@ -1,12 +1,11 @@
 # Core dependencies
-# Supports current stable 4.1.x and DrissionPage 4.2 pre-releases via:
-#   pip install --pre --upgrade DrissionPage
-DrissionPage>=4.1.1.4,<5
+# Supports stable 4.1.x/4.2.x and DrissionPage 5.x pre-releases/releases.
+DrissionPage>=4.1.1.4,<6
 pydantic>=2.0.0
 typing-extensions>=4.0.0
 
 # MCP SDK
-mcp>=1.0.0,<2
+mcp>=1.0.0,<3
 
 # Development dependencies (optional)
 pytest>=7.0.0
